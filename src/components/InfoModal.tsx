@@ -1,8 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   X,
   Fuel,
-  ShieldCheck,
   Clock,
   Zap,
   AlertTriangle,
@@ -19,18 +18,34 @@ interface InfoModalProps {
 }
 
 export const InfoModal: React.FC<InfoModalProps> = ({ isOpen, onClose }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm modal-backdrop-enter"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl text-slate-200 max-h-[88vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+      <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl text-slate-200 max-h-[88vh] flex flex-col overflow-hidden modal-panel-enter">
         {/* Pinned Header */}
         <div className="shrink-0 flex items-center justify-between px-4 py-3.5 sm:px-5 sm:py-4 border-b border-slate-800 bg-slate-900/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5">
@@ -224,7 +239,7 @@ export const InfoModal: React.FC<InfoModalProps> = ({ isOpen, onClose }) => {
               Источники данных и навигация
             </h3>
             <p className="text-slate-400 leading-snug">
-              Данные синхронизируются в реальном времени с платформой ГдеБЕНЗ. Красная кнопка сразу строит автомобильный маршрут с пробками в Яндекс Картах, а кнопки 2ГИС и ГдеБЕНЗ открывают карточки в соответствующих сервисах.
+              Данные синхронизируются в реальном времени с платформой ГдеБЕНЗ. Синяя кнопка сразу строит автомобильный маршрут с пробками в Яндекс Картах, а кнопки 2ГИС и ГдеБЕНЗ открывают карточки в соответствующих сервисах.
             </p>
           </div>
         </div>

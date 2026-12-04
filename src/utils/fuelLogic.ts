@@ -1,7 +1,8 @@
-import { Station } from '../types/station';
+import type { Station } from '../types/station.ts';
 
-export const GOOGLE_SCRIPT_API_URL = "https://script.google.com/macros/s/AKfycbyUPXLErRCVsppYkzCeAuCNFoYPq_I8DqMI48pE5XOa_odGWhPOYZE5wOLZeqvohKfe/exec";
-export const GDEBENZ_URL = "https://corsproxy.io/?url=https://gdebenz.ru/api/nearby?lat=56.3269&lon=44.0059&radius_km=25&limit=200";
+const envApiUrl = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_STATIONS_API_URL;
+export const GOOGLE_SCRIPT_API_URL =
+  envApiUrl || "https://script.google.com/macros/s/AKfycbyUPXLErRCVsppYkzCeAuCNFoYPq_I8DqMI48pE5XOa_odGWhPOYZE5wOLZeqvohKfe/exec";
 
 export function isBorOrOutskirts(s: Partial<Station>): boolean {
   const addr = (s.addr || s.address || "").toLowerCase();
@@ -54,7 +55,7 @@ export function isNagornayaWhitelist(s: Partial<Station>): boolean {
   return false;
 }
 
-// 2. ЛЕНИНСКИЙ РАЙОН (10 АЗС)
+// 2. ЛЕНИНСКИЙ РАЙОН (11 АЗС)
 export function isLeninskyDistrict(s: Partial<Station>): boolean {
   if (isBorOrOutskirts(s)) return false;
   const brand = (s.brand || s.name || "").toLowerCase();
@@ -125,11 +126,14 @@ function parseTokens(str?: string): { has95: boolean; has95Plus: boolean; mentio
   let hasOther = false;
 
   for (const t of tokens) {
-    if (t === '95+' || t.includes('95+') || t.includes('экто') || t.includes('g-drive') || t.includes('g95')) {
+    const clean = t.replace(/^[(\["']+|[)\]"'.,!?:;]+$/g, '');
+    if (!clean) continue;
+
+    if (clean === '95+' || clean.includes('95+') || clean.includes('экто') || clean.includes('g-drive') || clean.includes('g95')) {
       has95Plus = true;
-    } else if (t === '95' || t === 'аи-95' || t === 'аи95') {
+    } else if (clean === '95' || clean === 'аи-95' || clean === 'аи95' || clean === '95-й' || clean === '95й') {
       has95 = true;
-    } else if (t.includes('92') || t.includes('дт') || t.includes('100') || t.includes('дизель') || t.includes('газ')) {
+    } else if (clean.includes('92') || clean.includes('дт') || clean.includes('100') || clean.includes('дизель') || clean.includes('газ')) {
       hasOther = true;
     }
   }
@@ -149,7 +153,10 @@ export function check95Fuel(s: Partial<Station>): FuelCheckResult {
   if (status === "no" || status === "empty" || status === "none" || status === "closed") {
     return { state: "none", has95: false, has95Plus: false };
   }
-  if (/нет 95|95 нет|без 95|нет топлива|заправка не работает|перерыв|слив/i.test(detail)) {
+  if (isMarkExpired(s)) {
+    return { state: "none", has95: false, has95Plus: false };
+  }
+  if (/(?:нет\s+(?:аи[-\s]?)?95|95(?:[-\s]?(?:го|ого))?\s+(?:нет|закончился|кончился)|без\s+(?:аи[-\s]?)?95|нет\s+топлива|заправка\s+не\s+работает|перерыв|слив)/i.test(detail)) {
     return { state: "none", has95: false, has95Plus: false };
   }
 
@@ -192,6 +199,53 @@ export function isQueueStation(s: Partial<Station>): boolean {
   return Boolean(queueTraffic && (queueTraffic.level === "yellow" || queueTraffic.level === "red"));
 }
 
+export function mergeStationData(canon: Station, liveStations: Station[], distance_km?: number): Station {
+  const live = liveStations.find((s) => {
+    if (s.osm_id && canon.osm_id && String(s.osm_id) === String(canon.osm_id)) return true;
+    if (s.id && canon.osm_id && String(s.id) === String(canon.osm_id)) return true;
+
+    const sBrand = (s.brand || s.name || '').toLowerCase();
+    const cBrand = (canon.brand || canon.name || '').toLowerCase();
+    const sameBrand =
+      (sBrand.includes('лукойл') && cBrand.includes('лукойл')) ||
+      (sBrand.includes('teboil') && cBrand.includes('teboil')) ||
+      (sBrand.includes('газпром') && cBrand.includes('газпром'));
+
+    if (!sameBrand) return false;
+
+    const cleanA = (a?: string) => (a || '').toLowerCase().replace(/[^0-9а-яa-z]/gi, '');
+    const a1 = cleanA(s.addr || s.address);
+    const a2 = cleanA(canon.addr || canon.address);
+
+    return Boolean(a1 && a2 && (a1.includes(a2) || a2.includes(a1)));
+  });
+
+  if (!live) {
+    return { ...canon, distance_km };
+  }
+
+  return {
+    ...canon,
+    status: live.status ?? canon.status,
+    conflict: live.conflict ?? canon.conflict,
+    dt_only: live.dt_only ?? canon.dt_only,
+    fuels_now: live.fuels_now || canon.fuels_now,
+    detail: live.detail || canon.detail,
+    last_driver_at: live.last_driver_at || live.last_at || canon.last_driver_at,
+    last_at: live.last_at || live.last_driver_at || canon.last_at,
+    last_auto_at: live.last_auto_at ?? canon.last_auto_at,
+    confidence_base: live.confidence_base !== undefined ? live.confidence_base : canon.confidence_base,
+    price: live.price ?? canon.price,
+    svc: live.svc ?? canon.svc,
+    svc_only: live.svc_only ?? canon.svc_only,
+    fuel_class: live.fuel_class ?? canon.fuel_class,
+    class_name: live.class_name ?? canon.class_name,
+    confirmations: live.confirmations ?? canon.confirmations,
+    meta: live.meta ?? canon.meta,
+    distance_km
+  };
+}
+
 export function parseLimit(detail?: string): string | null {
   if (!detail) return null;
   const limMatch = detail.match(/(?:Лимит|лимит)\s*[:\s-]*([^·,\n]+)/i);
@@ -207,7 +261,7 @@ export function parseBreak(detail?: string): string | null {
   return null;
 }
 
-export function parsePrice(price?: number | string, detail?: string): string | null {
+export function parsePrice(price?: number | string | null, detail?: string): string | null {
   if (price !== undefined && price !== null && price !== "") return `${price}`;
   if (detail) {
     const pMatch = detail.match(/(\d+[.,]\d{2})\s*(?:₽|руб)/i);
@@ -298,7 +352,12 @@ export function getFreshnessText(utcDateStr?: string): { timeMsk: string; diffTe
   if (!utcDateStr) return { timeMsk: "--:--", diffText: "нет отметок", full: "нет свежих отметок" };
   try {
     const cleanStr = utcDateStr.replace(" ", "T");
-    const date = new Date(cleanStr.endsWith("Z") ? cleanStr : cleanStr + "Z");
+    const isoStr = /[zZ]|[+\-]\d\d:?\d\d$/.test(cleanStr) ? cleanStr : `${cleanStr}Z`;
+    const date = new Date(isoStr);
+    if (Number.isNaN(date.getTime())) {
+      return { timeMsk: "--:--", diffText: "нет отметок", full: "нет свежих отметок" };
+    }
+
     const now = new Date();
     const diffMinutes = Math.floor((now.getTime() - date.getTime()) / 60000);
 
@@ -347,7 +406,7 @@ export function calculateWhereBenzConfidence(base?: number, dateStr?: string): n
     pct = Math.max(5, Math.min(90, pct));
     return pct;
   } catch {
-    let pct = 5 * Math.round((100 * base) / 5);
+    const pct = 5 * Math.round((100 * base) / 5);
     return Math.max(5, Math.min(90, pct));
   }
 }

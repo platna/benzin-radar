@@ -96,14 +96,14 @@ export const StationCard: React.FC<StationCardProps> = ({ station }) => {
 
   const fuelsInfo = getStationFuelsInfo(station);
 
+  const fuelClass = getFuelClass(station);
+
   let sourceBadge = null;
   if (fuelsInfo.text !== 'нет свежих отметок' && fuelsInfo.text !== 'нет топлива') {
     if (fuelsInfo.label === 'по последней отметке') {
       sourceBadge = 'по отметке';
     } else if (fuelsInfo.label === 'актуально сегодня') {
       sourceBadge = 'сегодня';
-    } else if (fuelsInfo.label === 'по паспорту АЗС') {
-      sourceBadge = 'паспорт';
     }
   }
 
@@ -157,7 +157,7 @@ export const StationCard: React.FC<StationCardProps> = ({ station }) => {
             <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               АИ-95
             </span>
-          ) : !station.status ? (
+          ) : isExpired ? (
             <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-semibold bg-slate-800/90 text-slate-400 border border-slate-700/80">
               АИ-95: нет отметок
             </span>
@@ -178,10 +178,10 @@ export const StationCard: React.FC<StationCardProps> = ({ station }) => {
             </span>
           )}
 
-          {getFuelClass(station) && (
+          {fuelClass && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700/80">
               <Award className="w-3 h-3 text-emerald-400 shrink-0" />
-              <span>{getFuelClass(station)}</span>
+              <span>{fuelClass}</span>
             </span>
           )}
 
