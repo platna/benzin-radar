@@ -1,6 +1,0 @@
-# Netlify API Proxy (direct redirect to custom Google Script API)
-/api/stations https://script.google.com/macros/s/AKfycbyUPXLErRCVsppYkzCeAuCNFoYPq_I8DqMI48pE5XOa_odGWhPOYZE5wOLZeqvohKfe/exec 302!
-/api/comments/:id https://gdebenz.ru/api/comments/:id 200!
-
-# SPA Routing Fallback for PWA
-/* /index.html 200

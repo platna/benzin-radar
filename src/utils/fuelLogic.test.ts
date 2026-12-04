@@ -12,7 +12,8 @@ import {
   getStationFuelsInfo,
   parsePrice,
   getBrandInfo,
-  getFreshnessText
+  getFreshnessText,
+  mergeStationData
 } from './fuelLogic.ts';
 
 test('isBorOrOutskirts detects stop words and outskirt coordinates', () => {
@@ -62,7 +63,7 @@ test('isLeninskyDistrict matches correct streets and target brands', () => {
 test('check95Fuel correctly determines fuel availability and queue', () => {
   assert.deepEqual(check95Fuel({ status: 'no' }), { state: 'none', has95: false, has95Plus: false });
   assert.deepEqual(check95Fuel({ fuels_now: '92, ДТ' }), { state: 'none', has95: false, has95Plus: false });
-  
+
   // When detail reports only diesel (even if fuels_now has 95), 95 is none
   const teboilOnlyDiesel = check95Fuel({ fuels_now: '92,95,95+,ДТ', detail: 'ДТ', status: 'yes' });
   assert.equal(teboilOnlyDiesel.state, 'none');
@@ -96,7 +97,7 @@ test('check95Fuel correctly determines fuel availability and queue', () => {
   const res5 = check95Fuel({ status: 'yes', svc: 'only', confidence_base: 0.35 });
   assert.equal(res5.state, 'none');
 
-  // Station without explicit 95 confirmation (e.g. Geroya Popova 58V with terminal ping only and no driver fuel confirmation)
+  // Station without explicit 95 confirmation
   const popov58v = check95Fuel({
     brand: 'Газпромнефть',
     addr: 'ул Героя Попова, 58В',
@@ -109,17 +110,34 @@ test('check95Fuel correctly determines fuel availability and queue', () => {
   assert.equal(popov58v.has95, false);
 });
 
+test('check95Fuel respects expired marks (>24h), negative phrases, and punctuation variants', () => {
+  const staleTime = new Date(Date.now() - 25 * 3600 * 1000).toISOString();
+  assert.deepEqual(
+    check95Fuel({ status: 'yes', fuels_now: '92, 95', detail: '92, 95', last_driver_at: staleTime }),
+    { state: 'none', has95: false, has95Plus: false }
+  );
+
+  for (const phrase of ['нет АИ-95', '95-го нет', '95 закончился', 'без АИ-95, только 92']) {
+    const res = check95Fuel({ status: 'yes', fuels_now: '92, 95', detail: phrase });
+    assert.equal(res.state, 'none', `Expected none for "${phrase}"`);
+    assert.equal(res.has95, false);
+  }
+
+  for (const okText of ['92, 95.', 'АИ-95)', 'Есть 95-й и ДТ']) {
+    const res = check95Fuel({ status: 'yes', detail: okText });
+    assert.equal(res.state, 'available', `Expected available for "${okText}"`);
+    assert.equal(res.has95, true);
+  }
+});
+
 test('isQueueStation accurately identifies heavy queues and rejects green traffic lights', () => {
-  // Green traffic light (до 15 мин or нет) is NOT a queue
   assert.equal(isQueueStation({ detail: '92, 95, ДТ · Очередь до 15 мин' }), false);
   assert.equal(isQueueStation({ detail: '92, 95, ДТ · Очередь: нет' }), false);
 
-  // Yellow and Red traffic lights ARE queues
   assert.equal(isQueueStation({ detail: '92, 95, ДТ · Очередь: 15-30 мин' }), true);
   assert.equal(isQueueStation({ detail: '92, 95, ДТ · Очередь: 30-60 мин' }), true);
   assert.equal(isQueueStation({ detail: '92, 95, ДТ · Очередь: 1-2 часа' }), true);
 
-  // Empty station is not a queue station
   assert.equal(isQueueStation({ status: 'no', detail: 'Очередь: 30 мин' }), false);
 });
 
@@ -167,23 +185,61 @@ test('FALLBACK_STATIONS contains 17 Nagornaya and 11 Leninsky stations', async (
   assert.equal(leninsky.length, 11, 'Leninsky district should have exactly 11 stations');
 });
 
-test('getStationFuelsInfo provides accurate fuels from live detail, fuels_now or meta fallback', () => {
-  // Live detail
+test('getStationFuelsInfo reads live detail, fuels_now, and safely avoids stale meta fallback', () => {
   const f1 = getStationFuelsInfo({ detail: '92, 95, ДТ · Лимит 30 л' });
-  assert.equal(f1?.text, '92, 95, ДТ');
-  assert.equal(f1?.source, 'live');
+  assert.equal(f1.text, '92, 95, ДТ');
+  assert.equal(f1.source, 'live');
+  assert.equal(f1.label, 'по последней отметке');
 
-  // Live fuels_now
   const f2 = getStationFuelsInfo({ fuels_now: '92,95,95+,ДТ' });
-  assert.equal(f2?.text, '92, 95, 95+, ДТ');
+  assert.equal(f2.text, '92, 95, 95+, ДТ');
+  assert.equal(f2.label, 'актуально сегодня');
 
-  // Meta fallback (e.g. Vaneeva 247)
   const f3 = getStationFuelsInfo({ addr: 'ул Ванеева, 247', brand: 'Лукойл', meta: { f: ['dt', '92', '95', '100'] } });
-  assert.equal(f3?.text, '92, 95, 100, ДТ');
-  assert.equal(f3?.label, 'по паспорту АЗС');
+  assert.equal(f3.text, 'нет свежих отметок');
+  assert.equal(f3.source, 'last_known');
+});
 
-  // Geroya Popova 58V fallback
-  const f4 = getStationFuelsInfo({ addr: 'ул Героя Попова, 58В', brand: 'Газпромнефть', meta: { f: ['dt', '92', '95'] } });
-  assert.equal(f4?.text, '92, 95, 95+, ДТ');
-  assert.equal(f4?.label, 'по паспорту АЗС');
+test('getFreshnessText handles ISO timestamps with timezone offsets correctly', () => {
+  const fiveMinsAgo = new Date(Date.now() - 10 * 60 * 1000);
+  // Format with explicit +03:00 offset
+  const mskDate = new Date(fiveMinsAgo.getTime() + 3 * 3600 * 1000);
+  const isoMsk = mskDate.toISOString().replace('Z', '+03:00');
+
+  const res = getFreshnessText(isoMsk);
+  assert.notEqual(res.timeMsk, '--:--');
+  assert.equal(res.diffText, '10 мин. назад');
+});
+
+test('mergeStationData preserves svc, fuel_class, confirmations, meta, and null status', () => {
+  const canon = {
+    osm_id: '12345',
+    brand: 'Лукойл',
+    name: 'Лукойл',
+    addr: 'ул. Тестовая, 1',
+    lat: 56.3,
+    lon: 44.0,
+    status: null,
+    fuels_now: ''
+  };
+
+  const mergedWithNullStatus = mergeStationData(canon, [
+    {
+      osm_id: '12345',
+      lat: 56.3,
+      lon: 44.0,
+      status: null,
+      svc: 'only',
+      fuel_class: '5',
+      confirmations: 4,
+      meta: { f: ['dt', '92', '95'] }
+    }
+  ], 1.4);
+
+  assert.equal(mergedWithNullStatus.status, null);
+  assert.equal(mergedWithNullStatus.svc, 'only');
+  assert.equal(mergedWithNullStatus.fuel_class, '5');
+  assert.equal(mergedWithNullStatus.confirmations, 4);
+  assert.deepEqual(mergedWithNullStatus.meta, { f: ['dt', '92', '95'] });
+  assert.equal(mergedWithNullStatus.distance_km, 1.4);
 });

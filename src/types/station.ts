@@ -4,6 +4,11 @@ export interface StationPriceInfo {
   t: string; // время обновления цены/отметки (например, "2026-10-26 13:06:28")
 }
 
+export interface StationMeta {
+  f?: string[];
+  queue?: boolean;
+}
+
 export interface Station {
   id?: string | number;
   osm_id?: string | number;
@@ -18,7 +23,7 @@ export interface Station {
   lng?: number;
   status?: string | null; // "yes" | "no" | "queue" | "warning" | "empty" | "none" | null
   conflict?: string | null; // "queue" если на АЗС очередь
-  dt_only?: number | boolean; // 1 если доступен только дизель
+  dt_only?: number | boolean | string; // 1 если доступен только дизель
   fuels_now?: string; // строка с текущим топливом: "92,95,95+,ДТ"
   prices_now?: Record<string, StationPriceInfo>; // свежие цены и время
   detail?: string; // свежий комментарий водителя
@@ -31,11 +36,11 @@ export interface Station {
   class_name?: string | null;
   svc?: string | null;
   svc_fresh?: boolean;
+  svc_only?: boolean;
   distance_km?: number;
   confirmations?: number;
-  meta?: any;
-  svc_only?: boolean;
-  [key: string]: any;
+  confirmations_fresh?: number;
+  meta?: StationMeta;
 }
 
 export type DistrictTab = "nagornaya" | "leninsky";

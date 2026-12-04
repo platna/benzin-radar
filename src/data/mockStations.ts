@@ -1,4 +1,4 @@
-import type { Station } from '../types/station';
+import type { Station } from '../types/station.ts';
 
 export const TARGET_STATIONS_NN: Station[] = [
   // ==========================================
