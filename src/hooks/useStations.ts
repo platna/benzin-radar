@@ -63,7 +63,7 @@ export function useStations({ nagornayaCount, leninskyCount, onNotify }: UseStat
       try {
         const sep = GOOGLE_SCRIPT_API_URL.includes('?') ? '&' : '?';
         const res = await fetch(`${GOOGLE_SCRIPT_API_URL}${sep}_t=${Date.now()}`, {
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(30000),
         });
         if (res.ok) {
           const json = await res.json();
